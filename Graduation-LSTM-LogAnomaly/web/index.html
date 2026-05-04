@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日志异常检测</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f5f7fb; color: #1f2937; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    h1 { margin-top: 0; }
+    input, button, textarea { margin: 8px 0; padding: 8px; font-size: 14px; }
+    textarea { width: 100%; height: 120px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    th { background: #f3f4f6; }
+    .anomaly { color: #b91c1c; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>基于 LSTM AutoEncoder 的日志异常检测</h1>
+
+  <div class="card">
+    <h3>方式一：上传日志文件</h3>
+    <input type="file" id="logFile" accept=".txt,.log,.csv" />
+    <input type="number" id="seqLenFile" placeholder="序列长度(可选)" />
+    <button onclick="detectByFile()">开始检测</button>
+  </div>
+
+  <div class="card">
+    <h3>方式二：粘贴日志文本</h3>
+    <textarea id="logText" placeholder="每行一条日志"></textarea>
+    <input type="number" id="seqLenText" placeholder="序列长度(可选)" />
+    <button onclick="detectByText()">开始检测</button>
+  </div>
+
+  <div class="card">
+    <h3>检测结果</h3>
+    <div id="summary">暂无结果</div>
+    <table id="resultTable"></table>
+  </div>
+
+  <script>
+    function renderResult(data) {
+      const summary = document.getElementById("summary");
+      summary.innerHTML = `阈值: ${data.threshold.toFixed(6)} | 窗口总数: ${data.total_windows} | 异常窗口: <span class="anomaly">${data.anomaly_windows}</span> | 异常占比: ${(data.anomaly_ratio * 100).toFixed(2)}%`;
+
+      const table = document.getElementById("resultTable");
+      const rows = data.results.slice(0, 50);
+      let html = "<tr><th>window_index</th><th>reconstruction_error</th><th>threshold</th><th>is_anomaly</th></tr>";
+      for (const row of rows) {
+        html += `<tr>
+          <td>${row.window_index}</td>
+          <td>${row.reconstruction_error.toFixed(6)}</td>
+          <td>${row.threshold.toFixed(6)}</td>
+          <td class="${row.is_anomaly === 1 ? "anomaly" : ""}">${row.is_anomaly}</td>
+        </tr>`;
+      }
+      table.innerHTML = html;
+    }
+
+    async function detectByFile() {
+      const fileInput = document.getElementById("logFile");
+      const seqLen = document.getElementById("seqLenFile").value;
+      if (!fileInput.files.length) {
+        alert("请先选择日志文件");
+        return;
+      }
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      if (seqLen) formData.append("seq_len", seqLen);
+
+      const res = await fetch("/api/detect/file", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "检测失败");
+        return;
+      }
+      renderResult(data);
+    }
+
+    async function detectByText() {
+      const text = document.getElementById("logText").value;
+      const seqLen = document.getElementById("seqLenText").value;
+      if (!text.trim()) {
+        alert("请先输入日志文本");
+        return;
+      }
+      const payload = { text: text };
+      if (seqLen) payload.seq_len = Number(seqLen);
+
+      const res = await fetch("/api/detect/text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "检测失败");
+        return;
+      }
+      renderResult(data);
+    }
+  </script>
+</body>
+</html>
